@@ -1,0 +1,16 @@
+{
+  "name": "antigravity-bidi",
+  "version": "1.0.0",
+  "description": "Arabic / RTL support for Google Antigravity: right-to-left chat messages and correct bidirectional text in the composer. Zero dependencies.",
+  "bin": { "antigravity-bidi": "cli.js" },
+  "main": "cli.js",
+  "files": ["cli.js", "rtl.js", "README.md"],
+  "scripts": { "test": "node test.js" },
+  "keywords": ["antigravity", "rtl", "arabic", "bidi", "hebrew", "persian", "electron", "asar"],
+  "author": "Fares2135 (https://github.com/Fares2135)",
+  "license": "MIT",
+  "homepage": "https://github.com/Fares2135/antigravity-bidi#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/Fares2135/antigravity-bidi.git" },
+  "bugs": { "url": "https://github.com/Fares2135/antigravity-bidi/issues" },
+  "engines": { "node": ">=16" }
+}

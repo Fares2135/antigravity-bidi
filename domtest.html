@@ -1,0 +1,86 @@
+<meta charset="utf-8">
+<title>antigravity-bidi DOM test</title>
+<style>
+  .row { display: flex; align-items: center; gap: 8px; }
+  .msg { text-align: left; }
+  pre { background: #eee; }
+</style>
+<div id="chat">
+  <div class="msg" id="m1"><p id="p1">مرحبا، كيف يمكنني مساعدتك اليوم؟</p></div>
+  <div class="msg" id="m2"><p id="p2">Sure, I can help you with that refactor.</p></div>
+  <div class="msg" id="m3"><p id="p3">Fix the bug وأضف اختبارًا للدالة الجديدة في الملف</p></div>
+  <div class="msg" id="m4"><p id="p4">هذا <strong id="s4">مهم</strong> جدًا للمشروع</p></div>
+  <div class="msg" id="m5"><p id="p5">إليك الكود المطلوب لحل المشكلة</p><pre id="pre5"><code>const total = items.reduce((a, b) => a + b, 0);</code></pre></div>
+  <div class="row" id="r6"><span id="icon6">▶</span><span id="lab6">تشغيل الأمر</span></div>
+  <div class="msg" id="m7"><p id="p7">Please rename this to userName</p></div>
+</div>
+<textarea id="ta" rows="3"></textarea>
+<div id="editor" contenteditable="true"><div id="eb1">اكتب رسالتك هنا</div><div id="eb2">plain english line</div></div>
+<div id="stream"><p id="sp"></p></div>
+<pre id="out">running…</pre>
+<script src="rtl.js"></script>
+<script>
+const dir = id => getComputedStyle(document.getElementById(id)).direction;
+const align = id => getComputedStyle(document.getElementById(id)).textAlign;
+const marked = id => document.getElementById(id).hasAttribute('data-agrtl');
+const results = [];
+function check(name, got, want) { results.push((got === want ? 'PASS ' : 'FAIL ') + name + ' -> ' + got + (got === want ? '' : ' (want ' + want + ')')); }
+
+function frame() { return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }
+
+(async function () {
+  await frame();
+
+  check('arabic paragraph is rtl', dir('p1'), 'rtl');
+  check('arabic paragraph aligns right', align('p1'), 'right');
+  check('english paragraph stays ltr', dir('p2'), 'ltr');
+  check('english paragraph not marked', marked('p2'), false);
+  check('english-first + arabic body is rtl', dir('p3'), 'rtl');
+  check('mostly-english + one arabic word stays ltr', dir('p7'), 'ltr');
+
+  check('inline <strong> is not the marked node', marked('s4'), false);
+  check('its paragraph is marked instead', marked('p4'), true);
+  check('bubble container untouched', marked('m4'), false);
+
+  check('arabic paragraph next to code is rtl', dir('p5'), 'rtl');
+  check('code block stays ltr', dir('pre5'), 'ltr');
+  check('code block stays left-aligned', align('pre5'), 'left');
+
+  check('flex row not flipped', dir('r6'), 'ltr');
+  check('arabic label inside flex row is rtl', dir('lab6'), 'rtl');
+
+  // composer: textarea
+  const ta = document.getElementById('ta');
+  ta.value = 'راجع هذا الملف من فضلك';
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  check('textarea flips to rtl', dir('ta'), 'rtl');
+  ta.value = 'now write it in english please';
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  check('textarea flips back to ltr', dir('ta'), 'ltr');
+  ta.value = 'Fix the bug وأضف اختبارًا للدالة الجديدة';
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  check('textarea: mixed, arabic dominant -> rtl', dir('ta'), 'rtl');
+
+  // composer: contenteditable, per-block
+  await frame();
+  check('contenteditable arabic block is rtl', dir('eb1'), 'rtl');
+  check('contenteditable english block is ltr', dir('eb2'), 'ltr');
+
+  // streaming: text arrives token by token
+  const sp = document.getElementById('sp');
+  for (const tok of ['Sure', '! ', 'سأقوم ', 'بإصلاح ', 'الخطأ ', 'في ', 'الملف ', 'المطلوب ', 'الآن']) {
+    sp.appendChild(document.createTextNode(tok));
+    await frame();
+  }
+  check('streamed arabic response ends rtl', dir('sp'), 'rtl');
+
+  // and back: an english-dominant stream must not stay rtl
+  sp.appendChild(document.createTextNode(' and here is a much longer english explanation of the change that follows'));
+  await frame();
+  check('stream that turns english drops rtl', dir('sp'), 'ltr');
+
+  document.getElementById('out').textContent = results.join('\n');
+  window.__RESULTS__ = results;
+  document.title = results.some(r => r[0] === 'F') ? 'FAILED' : 'ALL PASS';
+})();
+</script>
