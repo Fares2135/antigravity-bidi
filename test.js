@@ -43,6 +43,41 @@ assert.equal(readEntry(a, ['dist', 'main.js']), 'BBBBBB', 'other entries must su
 assert.throws(() => readEntry(a, ['dist', 'nope.js']));
 fs.rmSync(dir, { recursive: true, force: true });
 
+// --- re-patching works even with no backup, and never double-injects --------
+{
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'agbidi-'));
+  const f = path.join(d, 'app.asar');
+  const cli = [path.join(__dirname, 'cli.js'), '--app', f];
+  const run = require('child_process').spawnSync;
+  writeAsar(f, {
+    header: { files: { dist: { files: { 'preload.js': { offset: '0', size: 11 } } } } },
+    body: Buffer.from('const a = 1;'),
+  });
+  assert.equal(run(process.execPath, cli).status, 0);
+  fs.unlinkSync(f + '.antigravity-bidi-backup'); // simulate a lost backup
+  assert.equal(run(process.execPath, cli).status, 0, 're-patch survives a missing backup');
+  const p = readEntry(readAsar(f), ['dist', 'preload.js']);
+  assert.equal(p.split('>>> antigravity-bidi').length - 1, 1, 'exactly one injected block');
+  assert.ok(p.startsWith('const a = 1'), 'original preload preserved');
+  new Function(p); // still parses
+  fs.rmSync(d, { recursive: true, force: true });
+}
+
+// --- a locked/unwritable archive must not read as "run as Administrator" ----
+// (the app keeps app.asar mapped while it runs, which is the real cause)
+if (process.getuid && process.getuid() !== 0) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'agbidi-'));
+  const f = path.join(d, 'app.asar');
+  fs.copyFileSync(path.join(__dirname, 'package.json'), f); // contents irrelevant
+  fs.chmodSync(f, 0o444);
+  const r = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'cli.js'), '--app', f]);
+  const err = r.stderr.toString();
+  assert.ok(r.status === 1, 'unwritable archive exits non-zero');
+  assert.ok(/Quit Antigravity completely/.test(err), 'names the real cause:\n' + err);
+  assert.ok(!fs.existsSync(f + '.antigravity-bidi-backup'), 'no backup left behind on failure');
+  fs.rmSync(d, { recursive: true, force: true });
+}
+
 // --- the real archive, if Antigravity is installed --------------------------
 const real = process.platform === 'darwin'
   ? '/Applications/Antigravity.app/Contents/Resources/app.asar'

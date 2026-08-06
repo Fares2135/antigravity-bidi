@@ -20,6 +20,13 @@ npx antigravity-bidi --app "/path/to/Antigravity.app"
 Restart Antigravity afterwards, and re-run after every app update — the updater replaces
 the patched file.
 
+> **أغلق Antigravity تمامًا قبل التنفيذ.** التطبيق يُبقي `app.asar` مربوطًا في الذاكرة،
+> فيفشل التعديل حتى لو كنت أدمن. أغلق النافذة ثم أنهِ التطبيق من شريط المهام (Windows:
+> كليك يمين على أيقونة الـ tray > Quit، وتفقّد Task Manager) أو من الـ Dock بـ Cmd+Q على macOS.
+>
+> **Quit Antigravity completely first** — it keeps `app.asar` memory-mapped, so the patch
+> fails even as Administrator. Closing the window is not enough; quit it from the tray/Dock.
+
 ## كيف يعمل · How it works
 
 Antigravity تطبيق Electron وواجهته تُخدَّم من خادم محلي، فلا يوجد فيه نظام إضافات

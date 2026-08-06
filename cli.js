@@ -12,6 +12,7 @@ const VERSION = require('./package.json').version;
 const MARK = '>>> antigravity-bidi';
 const ENTRY = ['dist', 'preload.js'];
 const BACKUP = '.antigravity-bidi-backup';
+const LOCKED = { EACCES: 1, EPERM: 1, EBUSY: 1, ETXTBSY: 1 };
 
 // --- asar (Electron archive) read/write, no dependencies --------------------
 // Format: [u32 = 4][u32 headerSize][u32 jsonPickle][u32 jsonLen][json][pad][body]
@@ -33,7 +34,40 @@ function writeAsar(file, { header, body }) {
   sizes.writeUInt32LE(json.length, 12);
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, Buffer.concat([sizes, json, pad, body]));
-  fs.renameSync(tmp, file);
+  // Windows hands out EPERM/EBUSY when an antivirus or the search indexer is
+  // still holding the file it just saw appear, so give the rename a few tries.
+  for (let i = 0; ; i++) {
+    try { return fs.renameSync(tmp, file); } catch (e) {
+      if (i >= 4 || !LOCKED[e.code]) {
+        try { fs.unlinkSync(tmp); } catch (_) {}
+        throw e;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    }
+  }
+}
+
+// The app keeps app.asar memory-mapped while it runs, so on Windows every
+// write to it fails — as a permission error, which it is not. Find that out
+// before touching anything, and say the useful thing instead.
+function ensureWritable(file) {
+  try {
+    fs.closeSync(fs.openSync(file, 'r+'));
+  } catch (e) {
+    if (!LOCKED[e.code]) throw e;
+    failLocked(file);
+  }
+}
+
+function failLocked(file) {
+  fail('cannot write ' + file + '\n\n' +
+      'Quit Antigravity completely first: close the window, then quit it from the\n' +
+      (process.platform === 'darwin'
+        ? 'menu bar / Dock (Cmd+Q) — closing the window alone leaves it running.\n' +
+          'If it still fails: sudo npx antigravity-bidi'
+      : 'system tray (right-click > Quit) — closing the window alone leaves it running.\n' +
+        'Check Task Manager for any remaining "Antigravity" process.\n' +
+        'If it still fails, run the terminal as Administrator.'));
 }
 
 function entryOf(header, parts) {
@@ -111,20 +145,22 @@ function payload() {
 }
 
 function patch(asarPath) {
+  ensureWritable(asarPath);
   const backup = asarPath + BACKUP;
-  let asar = readAsar(asarPath);
-  let preload = readEntry(asar, ENTRY);
+  const asar = readAsar(asarPath);
+  const preload = readEntry(asar, ENTRY);
 
   if (preload.includes(MARK)) {
-    // Already patched: re-apply from the backup so upgrades of this tool land.
-    asar = readAsar(backup);
-    preload = readEntry(asar, ENTRY);
+    // Re-patching: the backup is only for --restore, so a missing one must not
+    // stop us. Our block is always appended last and delimited, so cutting at
+    // the marker recovers the original preload on its own.
+    if (!fs.existsSync(backup)) console.warn('warning: backup missing, --restore will not work');
   } else {
-    // Pristine app (fresh install or after an auto-update): refresh the backup.
+    // Pristine app (fresh install, or after an auto-update): snapshot it.
     fs.copyFileSync(asarPath, backup);
   }
 
-  const patched = preload + payload();
+  const patched = preload.split('\n/* ' + MARK)[0] + payload();
   // A preload that does not parse takes every contextBridge API down with it,
   // so never write one out.
   new Function(patched); // eslint-disable-line no-new-func
@@ -138,6 +174,7 @@ function patch(asarPath) {
 function restore(asarPath) {
   const backup = asarPath + BACKUP;
   if (!fs.existsSync(backup)) fail('no backup next to ' + asarPath);
+  ensureWritable(asarPath);
   fs.copyFileSync(backup, asarPath);
   fs.unlinkSync(backup);
   console.log('restored ' + asarPath);
@@ -171,10 +208,7 @@ function main(argv) {
     else if (argv.includes('--status')) status(asarPath);
     else patch(asarPath);
   } catch (e) {
-    if (e.code === 'EACCES' || e.code === 'EPERM') {
-      fail('no write permission for ' + asarPath +
-        (process.platform === 'win32' ? '\nRun the terminal as Administrator.' : '\nTry: sudo npx antigravity-bidi'));
-    }
+    if (LOCKED[e.code]) failLocked(asarPath);
     fail(e.message);
   }
 }
